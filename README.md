@@ -316,7 +316,7 @@ The web password opens everything: the page, every MCP tool, `exec`, files and C
 | `desktop:observe` | Screenshots, the window list, waiting for the screen, the action journal | `screenshot`, `list_windows`, `wait`, `actions` |  |
 | `desktop:act` | Mouse and keyboard on the desktop, typing into a terminal included | `click`, `move`, `drag`, `scroll`, `key`, `type`, `resolve_action` | yes |
 | `browser:observe` | Read web pages as accessibility snapshots | `browser_snapshot`, `browser_wait` |  |
-| `browser:act` | Act on web pages through snapshot refs | `browser_click_ref`, `browser_fill_ref`, `browser_run`, `browser_task_start`, `browser_task_stop` |  |
+| `browser:act` | Open `http` and `https` pages and act on them through snapshot refs | `browser_click_ref`, `browser_fill_ref`, `browser_run`, `browser_task_start`, `browser_task_stop` |  |
 | `browser:profiles` | Browser tasks in the profiles `BROWSER_PROFILES` names, with their sign-ins; needs `browser:act` too | — |  |
 | `browser:cdp` | The Browser API at `/api/browser`: all of Chromium, its cookies and saved passwords included | — | yes |
 | `exec` | Commands as the desktop user | `exec` | yes |
@@ -570,6 +570,7 @@ const browser = await chromium.connectOverCDP('http://localhost:6080/api/browser
 
 - When Chromium is not running, the first request starts it on the desktop. If a Chromium that was started some other way is already open and the answer is 503, close it and try again.
 - Chromium listens on 127.0.0.1:9222 inside the container only; agents reach it through the web port with the web password. The same paths are also served at the root (`/json/version`, `/devtools/...`) for clients that drop the path.
+- Pages in that Chromium cannot open the DevTools ports, 9222 and 9230 to 9237 on any host: the policy `/etc/chromium/policies/managed/deskduet.json` blocks them, which is why Chromium says it is managed. Mount your own policies as single files next to it, without `URLBlocklist`, or copy its entries into yours.
 - `token` works only on these paths. It puts the password in shell history and process lists, so prefer the header where the client can send one.
 - CDP controls the whole browser, including the cookies and saved passwords of its profile.
 

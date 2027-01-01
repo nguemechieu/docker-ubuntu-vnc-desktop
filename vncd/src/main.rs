@@ -316,7 +316,7 @@ async fn start_listeners(cfg: &Config, state: Arc<AppState>) -> Result<()> {
     let internal = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], INTERNAL_API_PORT)))
         .await
         .with_context(|| format!("cannot listen on 127.0.0.1:{INTERNAL_API_PORT}"))?;
-    tokio::spawn(serve_plain(internal, web::app(state.clone(), None)));
+    tokio::spawn(serve_plain(internal, web::health_app(state)));
 
     Ok(())
 }

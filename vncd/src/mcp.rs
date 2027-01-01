@@ -281,7 +281,7 @@ fn tool_list() -> Value {
                 "name": {"type": "string", "description": "What the task is for, shown to the person"},
                 "isolation": {"type": "string", "enum": ["isolated_context", "shared_profile", "named_profile"], "default": "isolated_context"},
                 "profile": {"type": "string", "description": "A name from BROWSER_PROFILES: the task opens in that profile's own Chromium, which keeps its sign-ins between tasks and restarts"},
-                "url": {"type": "string", "default": "about:blank"},
+                "url": {"type": "string", "default": "about:blank", "description": "With an agent token, http or https only"},
             }, "required": ["name"]},
         },
         {
@@ -628,6 +628,10 @@ async fn browser_task_start_tool(state: &Arc<AppState>, args: Value, agent: Opti
         Ok(r) => r,
         Err(e) => return tool_error(format!("invalid arguments: {e}")),
     };
+    let url = req.url.unwrap_or_else(|| "about:blank".into());
+    if let Err(e) = crate::runs::check_url(&url, agent) {
+        return tool_error(e);
+    }
     if let Err(e) = state.tasks.check_room() {
         return tool_error(e);
     }
@@ -661,7 +665,6 @@ async fn browser_task_start_tool(state: &Arc<AppState>, args: Value, agent: Opti
     if let Err(e) = browser.ensure().await {
         return tool_error(format!("Chromium is not running: {e}"));
     }
-    let url = req.url.unwrap_or_else(|| "about:blank".into());
     let isolated = isolation == Isolation::IsolatedContext;
     let (tab, context) = match crate::snapshot::new_tab(browser.port(), &url, isolated).await {
         Ok(r) => r,
@@ -734,6 +737,14 @@ async fn browser_run_tool(state: &Arc<AppState>, args: Value, agent: Option<&str
     };
     if req.steps.is_empty() || req.steps.len() > crate::runs::MAX_STEPS {
         return tool_error(format!("give 1 to {} steps", crate::runs::MAX_STEPS));
+    }
+    if let Some(e) = req
+        .steps
+        .iter()
+        .filter_map(|s| s["goto"].as_str())
+        .find_map(|u| crate::runs::check_url(u, agent).err())
+    {
+        return tool_error(e);
     }
     let from = req.from.unwrap_or(0);
     if from >= req.steps.len() {

@@ -287,7 +287,7 @@ pub fn step_schema() -> Value {
     let kinds = [
         (
             "goto",
-            json!({"type": "string", "description": "A URL to load in the tab"}),
+            json!({"type": "string", "description": "A URL to load in the tab; with an agent token, http or https only"}),
         ),
         (
             "wait_for",
@@ -346,6 +346,22 @@ fn origin(url: &str) -> String {
         ),
         None => url.to_string(),
     }
+}
+
+/// Whether the caller may open `url` in a tab. An agent token, whose label
+/// is `agent`, opens web pages only: a `file:` page shows files the token
+/// has no scope for, and a `javascript:` URL runs code in the open page.
+pub fn check_url(url: &str, agent: Option<&str>) -> Result<(), String> {
+    let web = url == "about:blank"
+        || url.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+        });
+    if agent.is_none() || web {
+        return Ok(());
+    }
+    Err(format!(
+        "an agent token opens only http:// and https:// URLs and about:blank, not {url:?}"
+    ))
 }
 
 /// What a step aims at: role, when given, and name.
@@ -866,6 +882,38 @@ mod tests {
     fn origins() {
         assert_eq!(origin("https://a.example.com/x?y"), "https://a.example.com");
         assert_eq!(origin("http://localhost:8000"), "http://localhost:8000");
+    }
+
+    #[test]
+    fn agent_tokens_open_web_pages_only() {
+        for url in [
+            "http://localhost:8000/x",
+            "https://example.com",
+            "HTTPS://example.com",
+            "about:blank",
+        ] {
+            assert!(check_url(url, Some("bot")).is_ok(), "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "FILE:///etc/passwd",
+            " file:///etc/passwd",
+            "fi\tle:///etc/passwd",
+            "/etc/passwd",
+            "javascript:fetch('http://x')",
+            "java\nscript:alert(1)",
+            "view-source:http://example.com",
+            "view-source:file:///etc/passwd",
+            "chrome://settings",
+            "data:text/html,x",
+            "blob:http://example.com/1",
+            "about:settings",
+            "",
+        ] {
+            // An empty label is still a token.
+            assert!(check_url(url, Some("")).is_err(), "{url:?}");
+            assert!(check_url(url, None).is_ok(), "{url:?}");
+        }
     }
 
     #[test]

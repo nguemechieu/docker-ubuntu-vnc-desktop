@@ -26,6 +26,9 @@ use crate::supervisor::build_command;
 
 /// Chromium's DevTools port inside the container, set by
 /// `/etc/chromium.d/vncd-remote-debugging`.
+///
+/// Chromium accepts DevTools clients from pages of the port itself, so
+/// `/etc/chromium/policies/managed/deskduet.json` keeps pages off it.
 pub const CDP_PORT: u16 = 9222;
 pub const PREFIX: &str = "/api/browser";
 const START_TIMEOUT: Duration = Duration::from_secs(15);

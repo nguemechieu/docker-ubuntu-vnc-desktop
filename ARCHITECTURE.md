@@ -15,7 +15,7 @@ browser ──HTTP/WS──▶ vncd :80 / :6081   (plain HTTP; TLS ends at a rev
                       ├─ /websockify   ──TCP──▶ Xvnc :5900 (X server :1 and VNC server)
                       ├─ /api/*        state, health, reset, clipboard, type
                       └─ supervisor    Xvnc, desktop session, conf.d programs
-vncd 127.0.0.1:6079 ── /api/health without authentication, for HEALTHCHECK
+vncd 127.0.0.1:6079 ── /api/health and nothing else, without authentication, for HEALTHCHECK
 ```
 
 The `labwc` flavor swaps the X server for a Wayland compositor and adds a media path:

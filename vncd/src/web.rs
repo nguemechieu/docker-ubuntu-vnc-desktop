@@ -352,6 +352,16 @@ fn rewrite_uri(uri: &Uri, root: Option<&str>) -> Option<Uri> {
     pq.parse().ok()
 }
 
+/// The service of the loopback listener for the image health check: only
+/// `/api/health`. Programs and web pages on the desktop reach this listener,
+/// and it asks for no password, so nothing else may be added here.
+pub fn health_app(state: Arc<AppState>) -> axum::routing::RouterIntoService<Body> {
+    Router::new()
+        .route("/api/health", get(health))
+        .with_state(state)
+        .into_service()
+}
+
 /// Build the service for one listener.
 pub fn app(
     state: Arc<AppState>,
@@ -471,7 +481,11 @@ async fn api_state(State(ctx): State<Ctx>, Query(q): Query<StateQuery>) -> Json<
 }
 
 async fn api_health(State(ctx): State<Ctx>) -> Response {
-    if ctx.state.refresh_health() {
+    health(State(ctx.state)).await
+}
+
+async fn health(State(state): State<Arc<AppState>>) -> Response {
+    if state.refresh_health() {
         "success".into_response()
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "unhealthy").into_response()
@@ -2707,6 +2721,51 @@ mod tests {
         (state, d)
     }
 
+    /// The listener without a password serves the health check alone.
+    #[tokio::test]
+    async fn health_listener_serves_only_health() {
+        let (state, _, _d) = setup(&[("WEB_PASSWORD", "pw"), ("AGENT_API", "true")]);
+        let svc = health_app(state.clone());
+        let health = status_with(&app(state, None), "/api/health", &[]).await;
+        assert_eq!(status_with(&svc, "/api/health", &[]).await, health);
+        for path in [
+            "/",
+            "/index.html",
+            "/api/state?id=-1",
+            "/api/reset",
+            "/api/mcp",
+            "/api/screenshot",
+            "/api/tokens",
+            "/api/browser/json/version",
+            "/json/version",
+            "/x/api/health",
+        ] {
+            assert_eq!(
+                status_with(&svc, path, &[]).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        for path in ["/websockify", "/api/clipboard", "/api/webrtc"] {
+            assert_eq!(
+                status_with(&svc, path, &UPGRADE).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        for path in ["/api/mcp", "/api/input", "/api/type", "/api/upload?name=x"] {
+            let req = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json");
+            assert_eq!(
+                call(&svc, req, "{}").await.0,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn webrtc_endpoint_guards() {
         let (x11, _f, _d) = setup(&[]);
@@ -3590,6 +3649,43 @@ mod tests {
         )
         .await;
         assert_eq!(r["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn browser_tokens_open_web_pages_only() {
+        let (svc, _agent, _d) = agent_setup(&[
+            ("AGENT_API", "true"),
+            ("MODE", "agent"),
+            ("WEB_PASSWORD", "pw"),
+        ]);
+        let pw = ("authorization", "Bearer pw");
+        let body =
+            json!({"label": "web", "scopes": ["browser:observe", "browser:act"]}).to_string();
+        let (_, _, b) = send(&svc, "POST", "/api/tokens", &[JSON, pw], &body).await;
+        let bearer = format!("Bearer {}", as_json(&b)["data"]["token"].as_str().unwrap());
+        for (name, args) in [
+            (
+                "browser_task_start",
+                json!({"name": "x", "url": "file:///etc/passwd"}),
+            ),
+            (
+                "browser_run",
+                json!({"steps": [
+                    {"click": {"name": "Save"}},
+                    {"goto": "javascript:alert(1)"},
+                ]}),
+            ),
+        ] {
+            let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": name, "arguments": args}})
+            .to_string();
+            let auth = ("authorization", bearer.as_str());
+            let (_, _, b) = send(&svc, "POST", "/api/mcp", &[JSON, auth], &call).await;
+            let r = &as_json(&b)["result"];
+            assert_eq!(r["isError"], true, "{name}");
+            let text = r["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("opens only http"), "{name}: {text}");
+        }
     }
 
     #[tokio::test]
