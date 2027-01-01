@@ -1,19 +1,42 @@
 ## MODIFIED Requirements
 
 ### Requirement: Health API
-`GET /api/health` SHALL return status 200 with body `success` when every supervised program is running, and status 503 otherwise. The same endpoint SHALL be served without authentication on 127.0.0.1:6079 so the image health check works when a web password is set. That listener SHALL serve nothing else: every other path SHALL be answered with 404, since programs and web pages on the desktop can reach it.
+`GET /api/health` SHALL return status 200 with body `success` when every supervised program is running, and status 503 otherwise. It SHALL need no credentials when a web password is set, so the image health check, which asks `HTTP_PORT` on 127.0.0.1, works. vncd SHALL NOT listen on a port of its own for it, and no listener SHALL serve any other API path without the web password when one is set.
 
 #### Scenario: Docker health
 - **WHEN** the desktop has been up for 30 seconds
 - **THEN** `docker inspect` reports the container health as `healthy`
 
-#### Scenario: Health listener serves only the health check
-- **WHEN** a container runs with a web password and a program in it requests `/api/state`, `/api/mcp` or `/websockify` on 127.0.0.1:6079
-- **THEN** the answer is 404, and `/api/health` still answers `success`
+#### Scenario: Health with a web password
+- **WHEN** a container runs with `WEB_PASSWORD` and a client without credentials requests `/api/health` and `/api/state`
+- **THEN** the first answers `success` and the second 401, and nothing listens on port 6079
 
-#### Scenario: Browser token cannot act through the health listener
-- **WHEN** an agent with a token of only `browser:observe` and `browser:act` opens `http://127.0.0.1:6079/api/health` in a browser task and a script on that page posts an `exec` call to `/api/mcp`
-- **THEN** the answer is 404 and no command runs
+#### Scenario: Another web port
+- **WHEN** a container runs with `HTTP_PORT=8080` and `WEB_PASSWORD`
+- **THEN** `docker inspect` reports the container as `healthy`
+
+### Requirement: Web password
+`WEB_PASSWORD` SHALL be the password of the web side. An empty value SHALL count as unset. `HTTP_PASSWORD`, its former name, SHALL NOT be read as a password: when `HTTP_PASSWORD` is set to a non-empty value and `WEB_PASSWORD` is not, `vncd` SHALL exit at start with an error that names `WEB_PASSWORD`, before starting any program, so a container that relied on the old name does not come up without a password. When both are set, `WEB_PASSWORD` SHALL be used and `HTTP_PASSWORD` SHALL be ignored without a warning. When a web password is set, every request on the public HTTP ports SHALL be served only with a valid session or valid password credentials, except `POST /api/login`, `GET /api/health` and the login page; this covers the web client and its static files, the VNC WebSocket, and every other `/api/` path including the agent endpoints and `/api/mcp`. The password SHALL be compared over its full length in constant time. A request without access SHALL get the login page with status 401 when it is a `GET` for a page path outside `/api/` and other than the WebSocket endpoints, and status 401 with no body otherwise. No response SHALL carry `WWW-Authenticate: Basic`.
+
+#### Scenario: Login page instead of the browser popup
+- **WHEN** the container runs with `WEB_PASSWORD=secret` and a browser opens `/`
+- **THEN** the DeskDuet login page is shown and the browser shows no credentials popup
+
+#### Scenario: Paths without a session
+- **WHEN** the container runs with `WEB_PASSWORD=secret` and a client without a session or credentials opens `/websockify`, `/api/state`, `/api/upload` or `/api/mcp`
+- **THEN** each request gets status 401
+
+#### Scenario: Alias
+- **WHEN** the container starts with only `HTTP_PASSWORD=secret`
+- **THEN** `vncd` exits with an error that names `WEB_PASSWORD`, and nothing listens on the web port
+
+#### Scenario: Both set
+- **WHEN** the container runs with `WEB_PASSWORD=a` and `HTTP_PASSWORD=b`
+- **THEN** the password `a` logs in and `b` is refused
+
+#### Scenario: No web password
+- **WHEN** neither `WEB_PASSWORD` nor `HTTP_PASSWORD` is set
+- **THEN** the page and the API are served without a login, as before
 
 ## ADDED Requirements
 

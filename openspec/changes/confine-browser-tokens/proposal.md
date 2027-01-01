@@ -8,20 +8,21 @@ An agent token with only `browser:observe` and `browser:act` is meant to read an
 
 ## What Changes
 
-- 127.0.0.1:6079 serves `GET /api/health` and answers 404 to everything else.
+- The listener on 127.0.0.1:6079 is gone. `GET /api/health` on the web port needs no password, and the image health check asks it there.
 - With an agent token, `goto` and a task's `url` take `http://`, `https://` and `about:blank` only.
 - A Chromium policy blocks pages on the DevTools ports 9222 and 9230 to 9237.
 
 ## Capabilities
 
 ### Modified Capabilities
-- `web-gateway`: the health listener serves only the health check; limits on the URLs an agent token may open.
+- `web-gateway`: the health check is on the web port, without a password; limits on the URLs an agent token may open.
 - `desktop-runtime`: pages cannot open the DevTools ports.
 
 ## Impact
 
 - `vncd/src/main.rs`, `vncd/src/web.rs`, `vncd/src/mcp.rs`, `vncd/src/runs.rs`, `rootfs/etc/chromium/policies/managed/deskduet.json`, `README.md`, `ARCHITECTURE.md`, the feature map.
-- Programs in the container that used other APIs on port 6079 without a password stop working; they use port 80 with a password or an agent token.
+- Programs in the container that used port 6079 stop working; they use the web port, with a password or an agent token for anything but `/api/health`.
+- Anyone who reaches the web port can see whether the desktop is healthy.
 - Agents with a token that opened `file://` pages serve them over HTTP or use the web password.
 - Chromium shows that it is managed, and no site on ports 9222 and 9230 to 9237 opens in it.
 - Not part of this change: pages of another origin can still open `/websockify` and `/api/clipboard` on a port without a web password. Chromium sends no `Sec-Fetch-Site` with WebSockets, so a check needs `Origin`, which affects proxies that rewrite `Host`.

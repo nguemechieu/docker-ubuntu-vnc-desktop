@@ -120,7 +120,9 @@ fn is_agent_path(p: &str) -> bool {
 async fn require_access(State(access): State<Access>, mut req: Request, next: Next) -> Response {
     let auth = access.auth;
     let path = req.uri().path().to_string();
-    if path == "/api/login" {
+    // The image health check has no password. `/api/health` only says whether
+    // the desktop's programs run.
+    if path == "/api/login" || path == "/api/health" {
         return next.run(req).await;
     }
     let name = auth.cookie_name(host(req.headers(), req.uri()));
@@ -352,16 +354,6 @@ fn rewrite_uri(uri: &Uri, root: Option<&str>) -> Option<Uri> {
     pq.parse().ok()
 }
 
-/// The service of the loopback listener for the image health check: only
-/// `/api/health`. Programs and web pages on the desktop reach this listener,
-/// and it asks for no password, so nothing else may be added here.
-pub fn health_app(state: Arc<AppState>) -> axum::routing::RouterIntoService<Body> {
-    Router::new()
-        .route("/api/health", get(health))
-        .with_state(state)
-        .into_service()
-}
-
 /// Build the service for one listener.
 pub fn app(
     state: Arc<AppState>,
@@ -481,11 +473,7 @@ async fn api_state(State(ctx): State<Ctx>, Query(q): Query<StateQuery>) -> Json<
 }
 
 async fn api_health(State(ctx): State<Ctx>) -> Response {
-    health(State(ctx.state)).await
-}
-
-async fn health(State(state): State<Arc<AppState>>) -> Response {
-    if state.refresh_health() {
+    if ctx.state.refresh_health() {
         "success".into_response()
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "unhealthy").into_response()
@@ -2721,46 +2709,32 @@ mod tests {
         (state, d)
     }
 
-    /// The listener without a password serves the health check alone.
+    /// The image health check asks without a password; only its path is open.
     #[tokio::test]
-    async fn health_listener_serves_only_health() {
+    async fn health_needs_no_password() {
         let (state, _, _d) = setup(&[("WEB_PASSWORD", "pw"), ("AGENT_API", "true")]);
-        let svc = health_app(state.clone());
-        let health = status_with(&app(state, None), "/api/health", &[]).await;
-        assert_eq!(status_with(&svc, "/api/health", &[]).await, health);
+        let open = status_with(&app(state.clone(), None), "/api/health", &[]).await;
+        let svc = app(state.clone(), web_auth(&state.cfg));
+        for headers in [&[][..], &[("authorization", "Bearer wrong")][..]] {
+            assert_eq!(status_with(&svc, "/api/health", headers).await, open);
+        }
         for path in [
             "/",
-            "/index.html",
             "/api/state?id=-1",
+            "/api/health/",
+            "/api/health/x",
+            "/api/healthz",
+            "/api/health/../state",
+            "/api/health/websockify",
+            "/api/health%2f..%2fstate",
             "/api/reset",
-            "/api/mcp",
             "/api/screenshot",
             "/api/tokens",
-            "/api/browser/json/version",
             "/json/version",
-            "/x/api/health",
         ] {
             assert_eq!(
                 status_with(&svc, path, &[]).await,
-                StatusCode::NOT_FOUND,
-                "{path}"
-            );
-        }
-        for path in ["/websockify", "/api/clipboard", "/api/webrtc"] {
-            assert_eq!(
-                status_with(&svc, path, &UPGRADE).await,
-                StatusCode::NOT_FOUND,
-                "{path}"
-            );
-        }
-        for path in ["/api/mcp", "/api/input", "/api/type", "/api/upload?name=x"] {
-            let req = Request::builder()
-                .method("POST")
-                .uri(path)
-                .header(header::CONTENT_TYPE, "application/json");
-            assert_eq!(
-                call(&svc, req, "{}").await.0,
-                StatusCode::NOT_FOUND,
+                StatusCode::UNAUTHORIZED,
                 "{path}"
             );
         }

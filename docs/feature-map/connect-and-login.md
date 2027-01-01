@@ -16,7 +16,7 @@ Specs: web-gateway: Web client, VNC over WebSocket, Health API, Relative URL roo
 - logout: the dock's Log out, or the bar's `logout` item; it ends the session and shows the login page.
 - open warning: without `WEB_PASSWORD`, vncd logs a warning that anyone on the port controls the desktop.
 - sub-path: `RELATIVE_URL_ROOT=desk` serves under `/desk/` as well as the root.
-- health: `GET /api/health` answers `success` or 503; 127.0.0.1:6079 inside the container serves it without a password for the image health check, and answers 404 to everything else.
+- health: `GET /api/health` answers `success` or 503, without a password, for the image health check (`vncd healthcheck` asks `HTTP_PORT`).
 - secrets: `PASSWORD`, `WEB_PASSWORD` and `VNC_PASSWORD` are removed from every desktop process's environment.
 
 ## How to reach it
@@ -29,8 +29,7 @@ Open `http://localhost:<port>/`. Log in on the page, or send the header from a s
 docker run -d --name dd-login -p 6091:80 -e WEB_PASSWORD="$(cat /tmp/dd/web)" -e RELATIVE_URL_ROOT=desk ghcr.io/fcwu/deskduet:check
 curl -s -o /dev/null -w '%{http_code}\n' localhost:6091/api/state                                   # 401
 curl -s -H "Authorization: Bearer $(cat /tmp/dd/web)" localhost:6091/desk/api/state | jq .mode       # sub-path
-docker exec dd-login curl -s localhost:6079/api/health                                               # success
-docker exec dd-login curl -s -o /dev/null -w '%{http_code}\n' 'localhost:6079/api/state?id=-1'         # 404
+curl -s localhost:6091/api/health                                                                    # success, no password
 docker exec dd-login sh -c 'tr "\0" "\n" < /proc/$(pgrep -n -u doro . )/environ | grep -c PASSWORD'  # 0
 ```
 

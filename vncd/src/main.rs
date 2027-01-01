@@ -54,7 +54,7 @@ use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
 use crate::clipboard::ClipboardHub;
-use crate::config::{Config, Desktop, INTERNAL_API_PORT, NOVNC_PORT, SECRET_VARS, VNC_PORT};
+use crate::config::{Config, DEFAULT_HTTP_PORT, Desktop, NOVNC_PORT, SECRET_VARS, VNC_PORT};
 use crate::state::{AppState, SupervisedDesktop};
 use crate::supervisor::Supervisor;
 use crate::web::web_auth;
@@ -98,10 +98,15 @@ fn init_log() {
         .init();
 }
 
-/// `HEALTHCHECK` entry: ask the loopback API listener.
+/// `HEALTHCHECK` entry: ask the web port, which needs no password for this.
 fn healthcheck() -> i32 {
     let check = || -> std::io::Result<bool> {
-        let addr = SocketAddr::from(([127, 0, 0, 1], INTERNAL_API_PORT));
+        // `run` has checked the value, or vncd would not be up.
+        let port = std::env::var("HTTP_PORT")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(DEFAULT_HTTP_PORT);
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
@@ -312,11 +317,6 @@ async fn start_listeners(cfg: &Config, state: Arc<AppState>) -> Result<()> {
         }
         Err(e) => warn!("{e:#}"),
     }
-
-    let internal = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], INTERNAL_API_PORT)))
-        .await
-        .with_context(|| format!("cannot listen on 127.0.0.1:{INTERNAL_API_PORT}"))?;
-    tokio::spawn(serve_plain(internal, web::health_app(state)));
 
     Ok(())
 }
