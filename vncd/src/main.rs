@@ -54,7 +54,7 @@ use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
 use crate::clipboard::ClipboardHub;
-use crate::config::{Config, Desktop, INTERNAL_API_PORT, NOVNC_PORT, SECRET_VARS, VNC_PORT};
+use crate::config::{Config, DEFAULT_HTTP_PORT, Desktop, SECRET_VARS, VNC_PORT};
 use crate::state::{AppState, SupervisedDesktop};
 use crate::supervisor::Supervisor;
 use crate::web::web_auth;
@@ -98,10 +98,15 @@ fn init_log() {
         .init();
 }
 
-/// `HEALTHCHECK` entry: ask the loopback API listener.
+/// `HEALTHCHECK` entry: ask the web port, which needs no password for this.
 fn healthcheck() -> i32 {
     let check = || -> std::io::Result<bool> {
-        let addr = SocketAddr::from(([127, 0, 0, 1], INTERNAL_API_PORT));
+        // `run` has checked the value, or vncd would not be up.
+        let port = std::env::var("HTTP_PORT")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(DEFAULT_HTTP_PORT);
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
@@ -219,7 +224,7 @@ async fn serve(cfg: Config, password_file: Option<std::path::PathBuf>) -> Result
         xclip::spawn(state.clipboard.clone());
     }
 
-    start_listeners(&cfg, state.clone()).await?;
+    start_listener(&cfg, state.clone()).await?;
     if let Some(g) = &gnome {
         let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], VNC_PORT)))
             .await
@@ -281,7 +286,7 @@ async fn serve(cfg: Config, password_file: Option<std::path::PathBuf>) -> Result
     Ok(())
 }
 
-async fn start_listeners(cfg: &Config, state: Arc<AppState>) -> Result<()> {
+async fn start_listener(cfg: &Config, state: Arc<AppState>) -> Result<()> {
     let auth = web_auth(cfg);
     if let Some(a) = auth.clone() {
         let sweep_state = state.clone();
@@ -294,29 +299,11 @@ async fn start_listeners(cfg: &Config, state: Arc<AppState>) -> Result<()> {
             }
         });
     }
-    let public = web::app(state.clone(), auth.clone());
-
-    let bind = |port: u16| async move {
-        TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))
-            .await
-            .with_context(|| format!("cannot listen on port {port}"))
-    };
-
-    let http = bind(cfg.http_port).await?;
-    info!("listening on http://0.0.0.0:{}", cfg.http_port);
-    tokio::spawn(serve_plain(http, public.clone()));
-
-    match bind(NOVNC_PORT).await {
-        Ok(l) => {
-            tokio::spawn(serve_plain(l, web::app(state.clone(), auth)));
-        }
-        Err(e) => warn!("{e:#}"),
-    }
-
-    let internal = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], INTERNAL_API_PORT)))
+    let http = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], cfg.http_port)))
         .await
-        .with_context(|| format!("cannot listen on 127.0.0.1:{INTERNAL_API_PORT}"))?;
-    tokio::spawn(serve_plain(internal, web::app(state.clone(), None)));
+        .with_context(|| format!("cannot listen on port {}", cfg.http_port))?;
+    info!("listening on http://0.0.0.0:{}", cfg.http_port);
+    tokio::spawn(serve_plain(http, web::app(state, auth)));
 
     Ok(())
 }

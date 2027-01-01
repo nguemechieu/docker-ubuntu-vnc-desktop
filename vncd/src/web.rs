@@ -120,7 +120,9 @@ fn is_agent_path(p: &str) -> bool {
 async fn require_access(State(access): State<Access>, mut req: Request, next: Next) -> Response {
     let auth = access.auth;
     let path = req.uri().path().to_string();
-    if path == "/api/login" {
+    // The image health check has no password. `/api/health` only says whether
+    // the desktop's programs run.
+    if path == "/api/login" || path == "/api/health" {
         return next.run(req).await;
     }
     let name = auth.cookie_name(host(req.headers(), req.uri()));
@@ -2707,6 +2709,37 @@ mod tests {
         (state, d)
     }
 
+    /// The image health check asks without a password; only its path is open.
+    #[tokio::test]
+    async fn health_needs_no_password() {
+        let (state, _, _d) = setup(&[("WEB_PASSWORD", "pw"), ("AGENT_API", "true")]);
+        let open = status_with(&app(state.clone(), None), "/api/health", &[]).await;
+        let svc = app(state.clone(), web_auth(&state.cfg));
+        for headers in [&[][..], &[("authorization", "Bearer wrong")][..]] {
+            assert_eq!(status_with(&svc, "/api/health", headers).await, open);
+        }
+        for path in [
+            "/",
+            "/api/state?id=-1",
+            "/api/health/",
+            "/api/health/x",
+            "/api/healthz",
+            "/api/health/../state",
+            "/api/health/websockify",
+            "/api/health%2f..%2fstate",
+            "/api/reset",
+            "/api/screenshot",
+            "/api/tokens",
+            "/json/version",
+        ] {
+            assert_eq!(
+                status_with(&svc, path, &[]).await,
+                StatusCode::UNAUTHORIZED,
+                "{path}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn webrtc_endpoint_guards() {
         let (x11, _f, _d) = setup(&[]);
@@ -3590,6 +3623,43 @@ mod tests {
         )
         .await;
         assert_eq!(r["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn browser_tokens_open_web_pages_only() {
+        let (svc, _agent, _d) = agent_setup(&[
+            ("AGENT_API", "true"),
+            ("MODE", "agent"),
+            ("WEB_PASSWORD", "pw"),
+        ]);
+        let pw = ("authorization", "Bearer pw");
+        let body =
+            json!({"label": "web", "scopes": ["browser:observe", "browser:act"]}).to_string();
+        let (_, _, b) = send(&svc, "POST", "/api/tokens", &[JSON, pw], &body).await;
+        let bearer = format!("Bearer {}", as_json(&b)["data"]["token"].as_str().unwrap());
+        for (name, args) in [
+            (
+                "browser_task_start",
+                json!({"name": "x", "url": "file:///etc/passwd"}),
+            ),
+            (
+                "browser_run",
+                json!({"steps": [
+                    {"click": {"name": "Save"}},
+                    {"goto": "javascript:alert(1)"},
+                ]}),
+            ),
+        ] {
+            let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": name, "arguments": args}})
+            .to_string();
+            let auth = ("authorization", bearer.as_str());
+            let (_, _, b) = send(&svc, "POST", "/api/mcp", &[JSON, auth], &call).await;
+            let r = &as_json(&b)["result"];
+            assert_eq!(r["isError"], true, "{name}");
+            let text = r["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("opens only http"), "{name}: {text}");
+        }
     }
 
     #[tokio::test]

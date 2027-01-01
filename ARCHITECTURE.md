@@ -10,12 +10,11 @@
 `vncd` takes over what the previous image spread over tini, supervisord, nginx, Python websockify and a Flask backend.
 
 ```
-browser ──HTTP/WS──▶ vncd :80 / :6081   (plain HTTP; TLS ends at a reverse proxy in front)
+browser ──HTTP/WS──▶ vncd :80   (plain HTTP; TLS ends at a reverse proxy in front)
                       ├─ static files  /usr/local/lib/web/frontend
                       ├─ /websockify   ──TCP──▶ Xvnc :5900 (X server :1 and VNC server)
-                      ├─ /api/*        state, health, reset, clipboard, type
+                      ├─ /api/*        state, health, reset, clipboard, type; health needs no password, for HEALTHCHECK
                       └─ supervisor    Xvnc, desktop session, conf.d programs
-vncd 127.0.0.1:6079 ── /api/health without authentication, for HEALTHCHECK
 ```
 
 The `labwc` flavor swaps the X server for a Wayland compositor and adds a media path:

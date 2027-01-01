@@ -12,11 +12,12 @@ Specs: web-gateway: Browser snapshot, Acting on snapshot refs, Browser runs, App
 - handoffs: a sign-in page, a captcha or a `handoff` step shows a card; the person takes over and hands back, or presses Done or "I will not". The agent waits with `browser_wait` (`hnd_N`).
 - tasks: `browser_task_start` (`name` required; `isolation` `isolated_context` by default, `shared_profile` or `named_profile` with `profile`; `url`) gives `tsk_N` and its tab; pass `task` to the browser tools; `browser_task_stop`. Tools without a task leave task tabs alone. The dock lists open tasks with Take over, Hand back and Stop, through `POST /api/tasks/<id>` with `{"action": "take_over" | "hand_back" | "stop"}`; agent tokens are refused there.
 - profiles: `BROWSER_PROFILES=work,shop`; each is its own Chromium with data in `~/.config/deskduet/profiles/<name>`; tokens need `browser:profiles`.
+- URL limits: an agent token is refused `file:`, `javascript:` and other schemes in `goto` and in a task's `url`. Pages cannot open the DevTools ports 9222 and 9230 to 9237 ("This page is blocked"), by `/etc/chromium/policies/managed/deskduet.json`.
 - Browser API: CDP at `/api/browser` and at the root (`/json`, `/devtools`), with the header or `?token=` on the WebSocket URL; the first request starts Chromium.
 
 ## How to reach it
 
-MCP with `browser:observe` and `browser:act`, or the web password. Write test pages into the desktop user's home and open them as `file://` URLs, so no outside site is involved:
+MCP with `browser:observe` and `browser:act`, or the web password. With the web password, write test pages into the desktop user's home and open them as `file://` URLs, so no outside site is involved; an agent token opens only `http`, `https` and `about:blank`, so serve the folder with `python3 -m http.server` for it:
 
 ```sh
 cat > /tmp/dd/report.html <<'HTML'

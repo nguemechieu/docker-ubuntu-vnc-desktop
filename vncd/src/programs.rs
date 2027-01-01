@@ -242,7 +242,8 @@ pub fn browser(cfg: &Config) -> ProgramSpec {
     p
 }
 
-/// First DevTools port of the named browser profiles.
+/// First DevTools port of the named browser profiles. Pages are kept off
+/// these ports too, see `browser::CDP_PORT`.
 pub const PROFILE_PORT_BASE: u16 = 9230;
 
 /// Where a named browser profile keeps its data.

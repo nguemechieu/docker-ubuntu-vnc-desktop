@@ -10,8 +10,7 @@ use anyhow::{Context, Result, bail};
 pub const DISPLAY: &str = ":1";
 pub const DISPLAY_NUM: u32 = 1;
 pub const VNC_PORT: u16 = 5900;
-pub const INTERNAL_API_PORT: u16 = 6079;
-pub const NOVNC_PORT: u16 = 6081;
+pub const DEFAULT_HTTP_PORT: u16 = 80;
 pub const DEFAULT_RESOLUTION: Resolution = Resolution {
     width: 1024,
     height: 768,
@@ -222,7 +221,7 @@ impl Config {
             resolution: get("RESOLUTION")
                 .map(|v| Resolution::parse(&v))
                 .transpose()?,
-            http_port: port("HTTP_PORT")?.unwrap_or(80),
+            http_port: port("HTTP_PORT")?.unwrap_or(DEFAULT_HTTP_PORT),
             webrtc_port: port("WEBRTC_PORT")?.unwrap_or(8443),
             webrtc_host: get("WEBRTC_HOST")
                 .map(|v| v.trim().to_string())
