@@ -11,7 +11,6 @@ pub const DISPLAY: &str = ":1";
 pub const DISPLAY_NUM: u32 = 1;
 pub const VNC_PORT: u16 = 5900;
 pub const DEFAULT_HTTP_PORT: u16 = 80;
-pub const NOVNC_PORT: u16 = 6081;
 pub const DEFAULT_RESOLUTION: Resolution = Resolution {
     width: 1024,
     height: 768,

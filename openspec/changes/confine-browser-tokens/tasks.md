@@ -1,8 +1,9 @@
 ## 1. Limits
 
 - [x] 1.1 Health check on the web port without a password, no listener on 6079, with a test that only its path is open
-- [x] 1.2 URL check for agent tokens in `browser_run` and `browser_task_start`, with tests
-- [x] 1.3 Chromium policy for the DevTools ports
+- [x] 1.2 Remove the second web port 6081
+- [x] 1.3 URL check for agent tokens in `browser_run` and `browser_task_start`, with tests
+- [x] 1.4 Chromium policy for the DevTools ports
 
 ## 2. Docs
 
